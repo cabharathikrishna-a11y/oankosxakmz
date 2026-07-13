@@ -11,6 +11,7 @@ import FileExplorerView from "./components/FileExplorerView";
 import ContactsView from "./components/ContactsView";
 import AnalyticsView from "./components/AnalyticsView";
 import SystemSettingsView from "./components/SystemSettingsView";
+import { startAutoSyncManager } from "./lib/sync_manager";
 
 import { 
   auth, 
@@ -112,6 +113,20 @@ function App() {
   const [friendsStatuses, setFriendsStatuses] = useState<Record<string, any>>({});
   const [myProfile, setMyProfile] = useState<{ nickname: string; emoji: string; photoURL?: string } | undefined>(undefined);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isOnline, setIsOnline] = useState<boolean>(() => typeof navigator !== "undefined" ? navigator.onLine : true);
+
+  // Network listener
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
 
   // Sync tasks to local storage
   useEffect(() => {
@@ -175,6 +190,14 @@ function App() {
 
     return () => {
       unsubscribe();
+    };
+  }, []);
+
+  // Set up background auto-sync manager
+  useEffect(() => {
+    const cleanupSync = startAutoSyncManager();
+    return () => {
+      if (cleanupSync) cleanupSync();
     };
   }, []);
 
@@ -556,6 +579,15 @@ function App() {
                 Local Sandbox
               </span>
             )}
+            {isOnline ? (
+              <span className="text-[8px] font-mono font-bold bg-emerald-500/10 border border-emerald-500/15 text-emerald-400 px-1.5 py-0.5 rounded uppercase tracking-wide flex items-center gap-1 shrink-0 select-none">
+                <span className="w-1 h-1 rounded-full bg-emerald-400 animate-pulse" /> Online
+              </span>
+            ) : (
+              <span className="text-[8px] font-mono font-bold bg-amber-500/10 border border-amber-500/15 text-amber-400 px-1.5 py-0.5 rounded uppercase tracking-wide flex items-center gap-1 shrink-0 select-none">
+                <span className="w-1 h-1 rounded-full bg-amber-500 animate-pulse" /> Offline (Auto-Sync Queue Active)
+              </span>
+            )}
           </div>
           
           <div className="flex items-center gap-4">
@@ -589,4 +621,18 @@ root.render(
     <App />
   </React.StrictMode>
 );
+
+// Register Service Worker for offline capability
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker
+      .register("/sw.js")
+      .then((reg) => {
+        console.log("[Service Worker] Registered successfully with scope:", reg.scope);
+      })
+      .catch((err) => {
+        console.error("[Service Worker] Registration failed:", err);
+      });
+  });
+}
 

@@ -15,6 +15,7 @@ import { publishWebPresenceCard } from "../lib/webPresence";
 import { startWebHeartbeatLoop } from "../lib/webHeartbeat";
 import { subscribeToFriendsPresence, LeaderboardPeer } from "../lib/webLeaderboard";
 import { initializeWebAudio, sendWebNudgeBuzzer, listenForIncomingWebNudges } from "../lib/webBuzzer";
+import { logManualWebStudySession } from "../lib/manualLogEngine";
 
 function safeParse<T>(str: string | null, fallback: T): T {
   if (str === null || str === undefined || str === "undefined" || str === "") return fallback;
@@ -121,327 +122,22 @@ export default function TimerView({
   // Sync trigger to force render when localStorage changes externally
   const [syncTrigger, setSyncTrigger] = useState(0);
 
-  // Interactive Sandbox HUD states
-  const [sandboxTab, setSandboxTab] = useState<"merger" | "janitor" | "social">("merger");
-  const [blockAStart, setBlockAStart] = useState<number>(13.0); // 1:00 PM
-  const [blockAEnd, setBlockAEnd] = useState<number>(16.5);   // 4:30 PM
-  const [blockBStart, setBlockBStart] = useState<number>(13.0); // 1:00 PM
-  const [blockBEnd, setBlockBEnd] = useState<number>(17.0);   // 5:00 PM
-  const [mergerResultLog, setMergerResultLog] = useState<string[]>([]);
-  const [isMergerRun, setIsMergerRun] = useState<boolean>(false);
-  const [mergedIntervalsResult, setMergedIntervalsResult] = useState<any[]>([]);
-  
-  const [simulatedSessionHours, setSimulatedSessionHours] = useState<number>(8.5); // 8h 30m
-  const [janitorResultLog, setJanitorResultLog] = useState<string[]>([]);
-  const [isJanitorRun, setIsJanitorRun] = useState<boolean>(false);
-
-  // Step 6 Social Presence & Buzzer Simulator States
-  const [socialLogs, setSocialLogs] = useState<string[]>([]);
-  const [friendsPresence, setFriendsPresence] = useState<LeaderboardPeer[]>([]);
-  const [isBuzzerInitialized, setIsBuzzerInitialized] = useState<boolean>(false);
   const [nudgeAlert, setNudgeAlert] = useState<string | null>(null);
-  const [myPresenceStatus, setMyPresenceStatus] = useState<"FOCUSING" | "PAUSED" | "BREAKING" | "OFFLINE">("OFFLINE");
-  const [myPresenceSubject, setMyPresenceSubject] = useState<string>("CA Inter Audit");
 
   // Step 6 Social Presence & Nudge initialization
   useEffect(() => {
     // 1. Listen to incoming web nudges and trigger visual alert/sound
     const unsubscribeNudges = listenForIncomingWebNudges((sender) => {
       setNudgeAlert(`🔔 Accountability Notification: You were nudged by ${sender}!`);
-      setSocialLogs(prev => [...prev, `[BUZZER] Incoming real-time chime from ${sender}! Ringing hardware speaker...`]);
     });
 
-    // 2. Subscribe to mock friends public presence directory
-    const friendsToTrack = ["ranker_02", "ranker_03", "ranker_04"];
-    
-    // Seed initial presence card data to database if it doesn't exist
-    const databaseRef = ref(database, "/public_presence");
-    onValue(databaseRef, (snapshot) => {
-      if (!snapshot.exists()) {
-        console.log("Seeding simulated friends presence cards to Realtime Database...");
-        const seedPresence: Record<string, any> = {
-          ranker_02: {
-            status: "FOCUSING",
-            subject: "Law & Ethics",
-            todaySavedFocusMs: 14400000, // 4 hours
-            todaySavedFormatted: "04:00:00",
-            lastStartTimestampMs: Date.now() - 3600000, // 1 hr ago
-            lastUpdatedFormatted: new Date().toLocaleTimeString(),
-            online: true
-          },
-          ranker_03: {
-            status: "PAUSED",
-            subject: "Direct Tax",
-            todaySavedFocusMs: 18000000, // 5 hours
-            todaySavedFormatted: "05:00:00",
-            lastStartTimestampMs: 0,
-            lastUpdatedFormatted: new Date().toLocaleTimeString(),
-            online: true
-          },
-          ranker_04: {
-            status: "BREAKING",
-            subject: "Strategic Management",
-            todaySavedFocusMs: 7200000, // 2 hours
-            todaySavedFormatted: "02:00:00",
-            lastStartTimestampMs: 0,
-            lastUpdatedFormatted: new Date().toLocaleTimeString(),
-            online: true
-          }
-        };
-        const updateRef = ref(database, `/public_presence`);
-        import("firebase/database").then(({ update: dbUpdate }) => {
-          dbUpdate(updateRef, seedPresence);
-        });
-      }
-    }, { onlyOnce: true });
-
-    const unsubscribeLeaderboard = subscribeToFriendsPresence(friendsToTrack, (rankedPeers) => {
-      setFriendsPresence(rankedPeers);
-    });
-
-    // 3. Fire 60s background heartbeat pulse loop
+    // 2. Fire 60s background heartbeat pulse loop
     startWebHeartbeatLoop();
 
     return () => {
       unsubscribeNudges();
-      unsubscribeLeaderboard();
     };
   }, []);
-
-  const formatHourToAmPm = (h: number) => {
-    const hour = Math.floor(h);
-    const minutes = Math.round((h % 1) * 60);
-    const ampm = hour >= 12 ? "PM" : "AM";
-    const displayHour = hour % 12 === 0 ? 12 : hour % 12;
-    return `${displayHour}:${minutes.toString().padStart(2, "0")} ${ampm}`;
-  };
-
-  // Merger simulation handler
-  const handleSimulateMerger = async () => {
-    setIsMergerRun(true);
-    const logs: string[] = [];
-    logs.push(`[SYSTEM] Starting LeetCode 56 Interval Merger Simulation...`);
-    
-    const startOfTodayMs = new Date().setHours(0,0,0,0);
-    const startAMs = startOfTodayMs + blockAStart * 60 * 60 * 1000;
-    const endAMs = startOfTodayMs + blockAEnd * 60 * 60 * 1000;
-    const startBMs = startOfTodayMs + blockBStart * 60 * 60 * 1000;
-    const endBMs = startOfTodayMs + blockBEnd * 60 * 60 * 1000;
-    
-    logs.push(`[INPUT] Device A (Laptop): ${formatHourToAmPm(blockAStart)} to ${formatHourToAmPm(blockAEnd)}`);
-    logs.push(`[INPUT] Device B (Phone): ${formatHourToAmPm(blockBStart)} to ${formatHourToAmPm(blockBEnd)}`);
-    
-    const intervals: StudyInterval[] = [
-      { startTimeMs: startAMs, endTimeMs: endAMs, subject: "Study", taskTitle: "Web PWA Laptop Session" },
-      { startTimeMs: startBMs, endTimeMs: endBMs, subject: "Study", taskTitle: "Android Phone Session" }
-    ];
-    
-    logs.push(`[STEP 1] Sorting intervals chronologically...`);
-    const sorted = [...intervals].sort((a, b) => a.startTimeMs - b.startTimeMs);
-    logs.push(`[STEP 1] Sorted sequence: [${sorted[0].taskTitle}] then [${sorted[1].taskTitle}]`);
-    
-    logs.push(`[STEP 2] Checking for overlaps (boundary comparison)...`);
-    const hasOverlap = sorted[1].startTimeMs <= sorted[0].endTimeMs;
-    
-    if (hasOverlap) {
-      logs.push(`[STEP 2] ⚠️ OVERLAP DETECTED! Second session starts before first session ends.`);
-      logs.push(`[STEP 2] Merging intervals: [${formatHourToAmPm((sorted[0].startTimeMs - startOfTodayMs) / 3600000)} - ${formatHourToAmPm(Math.max(sorted[0].endTimeMs, sorted[1].endTimeMs) / 3600000)}]`);
-    } else {
-      logs.push(`[STEP 2] ✅ No overlap detected. Sessions are distinct.`);
-    }
-    
-    const merged = mergeOverlappingStudyIntervals(intervals);
-    setMergedIntervalsResult(merged.mergedIntervals);
-    
-    const rawSumMs = (endAMs - startAMs) + (endBMs - startBMs);
-    const trueFocusMs = merged.trueTotalFocusMs;
-    const rawHours = rawSumMs / 3600000;
-    const trueHours = trueFocusMs / 3600000;
-    const savingsHours = rawHours - trueHours;
-    
-    logs.push(`[STEP 3] Calculation results compiled:`);
-    logs.push(`  - Raw Sum Duration: ${rawHours.toFixed(2)} hrs`);
-    logs.push(`  - Merged True Physical Span: ${trueHours.toFixed(2)} hrs`);
-    if (savingsHours > 0) {
-      logs.push(`  - Redundant time removed: ${savingsHours.toFixed(2)} hrs (Inflation prevented!)`);
-    } else {
-      logs.push(`  - No inflation detected.`);
-    }
-    
-    logs.push(`[STEP 4] Writing deduplicated intervals directly to Dexie.js database...`);
-    try {
-      await db.transaction("rw", [db.localHistoryVault, db.outboxQueue], async () => {
-        for (const item of merged.mergedIntervals) {
-          const recordId = `sess_merged_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-          const dateString = new Date(item.startTimeMs).toISOString().split("T")[0];
-          const totalFocusMs = item.endTimeMs - item.startTimeMs;
-          
-          await db.localHistoryVault.put({
-            recordId,
-            dateString,
-            subject: item.subject,
-            taskTitle: item.taskTitle + (savingsHours > 0 ? " [Deduplicated Merger]" : ""),
-            startTimeMs: item.startTimeMs,
-            endTimeMs: item.endTimeMs,
-            totalFocusMs,
-            durationFormatted: new Date(totalFocusMs).toISOString().substring(11, 19),
-            startTimeFormatted: new Date(item.startTimeMs).toLocaleTimeString(),
-            endTimeFormatted: new Date(item.endTimeMs).toLocaleTimeString(),
-            isSyncedToFirestore: 1
-          });
-        }
-      });
-      logs.push(`[SUCCESS] Saved to Dexie! Outbox queue synced in real time.`);
-      window.dispatchEvent(new Event("life_os_sqlite_changed"));
-    } catch (e: any) {
-      logs.push(`[ERROR] Failed to write to Dexie: ${e.message || e}`);
-    }
-    
-    setMergerResultLog(logs);
-  };
-
-  // Janitor simulation handler
-  const handleSimulateJanitor = async () => {
-    setIsJanitorRun(true);
-    const logs: string[] = [];
-    logs.push(`[JANITOR] Commencing 6-Hour Zombie Rescue check...`);
-    
-    const elapsedMs = simulatedSessionHours * 60 * 60 * 1000;
-    logs.push(`[STATUS] Hot active session elapsed time: ${simulatedSessionHours.toFixed(2)} hrs (${(elapsedMs / 1000).toLocaleString()}s)`);
-    
-    if (simulatedSessionHours > 6.0) {
-      logs.push(`[ALERT] ⚠️ ZOMBIE STATE DETECTED! Session duration exceeds 6-hour safety cap.`);
-      logs.push(`[RESCUE] Initiating capping sequence...`);
-      
-      const cappedDurationMs = 6 * 60 * 60 * 1000; // exactly 6 hours
-      const nowMs = Date.now();
-      const recordId = `sess_janitor_${nowMs}`;
-      const dateString = new Date(nowMs).toISOString().split("T")[0];
-      
-      logs.push(`[STEP 1] Capping focus session at exactly 06:00:00.`);
-      logs.push(`[STEP 2] Saving 6-hour salvaged focus credit to local Dexie.js vault...`);
-      
-      try {
-        await db.transaction("rw", [db.localHistoryVault, db.outboxQueue], async () => {
-          await db.localHistoryVault.put({
-            recordId,
-            dateString,
-            subject: "Study",
-            taskTitle: "Zombie Session [Auto-Capped by Janitor]",
-            startTimeMs: nowMs - cappedDurationMs,
-            endTimeMs: nowMs,
-            totalFocusMs: cappedDurationMs,
-            durationFormatted: "06:00:00",
-            startTimeFormatted: new Date(nowMs - cappedDurationMs).toLocaleTimeString(),
-            endTimeFormatted: new Date(nowMs).toLocaleTimeString(),
-            isSyncedToFirestore: 0 // waiting for outbox sync
-          });
-          
-          logs.push(`[STEP 3] Enqueuing mutation 'ARCHIVE_SESSION' targeting FIRESTORE_DIRECT_VAULT...`);
-          await db.outboxQueue.add({
-            mutationId: `mut_arch_janitor_${nowMs}`,
-            createdAtMs: nowMs,
-            routingTarget: "FIRESTORE_DIRECT_VAULT",
-            actionType: "ARCHIVE_SESSION",
-            payloadJson: JSON.stringify({
-              recordId,
-              dateString,
-              subject: "Study",
-              taskTitle: "Zombie Session [Auto-Capped by Janitor]",
-              startTimeMs: nowMs - cappedDurationMs,
-              endTimeMs: nowMs,
-              totalFocusMs: cappedDurationMs
-            }),
-            retryCount: 0,
-            status: "PENDING"
-          });
-        });
-        
-        logs.push(`[STEP 4] Wiping hot active session scratchpad...`);
-        logs.push(`[SUCCESS] Zombie rescued successfully! Capped and cataloged.`);
-        window.dispatchEvent(new Event("life_os_sqlite_changed"));
-      } catch (e: any) {
-        logs.push(`[ERROR] Rescue write transaction failed: ${e.message || e}`);
-      }
-    } else {
-      logs.push(`[SUCCESS] Session duration (${simulatedSessionHours.toFixed(2)} hrs) is within safe limits (<= 6 hours).`);
-      logs.push(`[JANITOR] No corrective action required. Session remains active.`);
-    }
-    
-    setJanitorResultLog(logs);
-  };
-
-  // Quota pruner simulation handler
-  const handleSimulateQuotaPruner = async () => {
-    setIsJanitorRun(true);
-    const logs: string[] = [...janitorResultLog];
-    logs.push(`[QUOTA] Commencing 180-Day IndexedDB Storage Pruning...`);
-    
-    try {
-      logs.push(`[STEP 1] Seeding mock historical records 200 days old (expired, synced to cloud)...`);
-      const nowMs = Date.now();
-      const oldTs = nowMs - 200 * 24 * 60 * 60 * 1000; // 200 days ago
-      const oldRecordId = `sess_old_${Date.now()}`;
-      
-      await db.localHistoryVault.put({
-        recordId: oldRecordId,
-        dateString: new Date(oldTs).toISOString().split("T")[0],
-        subject: "Study",
-        taskTitle: "Legacy Synced Focus Record (200d old)",
-        startTimeMs: oldTs,
-        endTimeMs: oldTs + 3600 * 1000,
-        totalFocusMs: 3600 * 1000,
-        durationFormatted: "01:00:00",
-        startTimeFormatted: new Date(oldTs).toLocaleTimeString(),
-        endTimeFormatted: new Date(oldTs + 3600 * 1000).toLocaleTimeString(),
-        isSyncedToFirestore: 1 // Crucial! Only prunes if synced
-      });
-      logs.push(`[STEP 2] Successfully seeded old synced record in Dexie.`);
-      
-      logs.push(`[STEP 3] Running executeIndexedDbQuotaPruner()...`);
-      const prunedCount = await executeIndexedDbQuotaPruner();
-      
-      logs.push(`[SUCCESS] Quota cleanup completed! Pruned ${prunedCount} synced records older than 180 days.`);
-      window.dispatchEvent(new Event("life_os_sqlite_changed"));
-    } catch (e: any) {
-      logs.push(`[ERROR] Quota cleanup failed: ${e.message || e}`);
-    }
-    
-    setJanitorResultLog(logs);
-  };
-
-  // Step 6 Handlers
-  const handleInitAudio = async () => {
-    await initializeWebAudio();
-    setIsBuzzerInitialized(true);
-    setSocialLogs(prev => [...prev, "[WEB AUDIO] Pre-loaded Web Audio context & synthesized 880Hz chime in memory."]);
-  };
-
-  const handlePublishPresence = async (status: "FOCUSING" | "PAUSED" | "BREAKING" | "OFFLINE", subject: string) => {
-    const startTs = status === "FOCUSING" ? Date.now() : 0;
-    const mockTodaySavedMs = 12600000; // 3.5 hours for ranker_01
-    await publishWebPresenceCard(status, subject, mockTodaySavedMs, startTs);
-    setMyPresenceStatus(status);
-    setMyPresenceSubject(subject);
-    setSocialLogs(prev => [...prev, `[PRESENCE] Published 100-byte business card: [${status}] studying "${subject}" to /public_presence/ranker_01`]);
-  };
-
-  const handleSendNudge = async (targetFriend: string) => {
-    setSocialLogs(prev => [...prev, `[BUZZER] Triggered accountability nudge to ${targetFriend}...`]);
-    await sendWebNudgeBuzzer(targetFriend);
-    setSocialLogs(prev => [...prev, `[BUZZER] Nudge token pushed to /bell_triggers/${targetFriend}`]);
-  };
-
-  const handleSimulateSelfNudge = async () => {
-    setSocialLogs(prev => [...prev, "[SIMULATOR] Simulating peer 'ranker_02' nudging 'ranker_01' (you)..."]);
-    const myInboxRef = ref(database, "/bell_triggers/ranker_01");
-    const { set: dbSet } = await import("firebase/database");
-    await dbSet(myInboxRef, {
-      sender: "ranker_02",
-      timestampMs: Date.now(),
-      alertType: "STUDY_ACCOUNTABILITY_CHIME"
-    });
-  };
 
   // Active timer structure we will work with (either optimistic or from myStatusNode)
   const activeTimerData = useMemo(() => {
@@ -626,6 +322,30 @@ export default function TimerView({
     const saved = localStorage.getItem("life_os_session_notes");
     return safeParse(saved, "");
   });
+
+  // Synchronize the real-time presence card automatically when the timer state changes!
+  useEffect(() => {
+    if (!currentUser) return;
+    const status = activeTimerData?.status || "RELAXING";
+    const subject = activeTimerData?.tag || activeTag || "Study";
+    const todaySavedFocusMs = getTodayLoggedSecs() * 1000;
+
+    let presenceStatus: "FOCUSING" | "PAUSED" | "BREAKING" | "OFFLINE" = "OFFLINE";
+    let startTs = 0;
+
+    if (status === "FOCUSING") {
+      presenceStatus = "FOCUSING";
+      startTs = activeTimerData?.startTimeMs || Date.now();
+    } else if (status === "PAUSED") {
+      presenceStatus = "PAUSED";
+    } else if (status === "BREAK") {
+      presenceStatus = "BREAKING";
+    }
+
+    publishWebPresenceCard(presenceStatus, subject, todaySavedFocusMs, startTs).catch(err => {
+      console.warn("Failed to automatically publish presence:", err);
+    });
+  }, [activeTimerData, currentUser, activeTag]);
   const [isImmersive, setIsImmersive] = useState(false);
   const [showControls, setShowControls] = useState(true);
   const [sqliteUpdateCounter, setSqliteUpdateCounter] = useState(0);
@@ -1922,38 +1642,6 @@ export default function TimerView({
       return;
     }
 
-    // Filter focus records for today's manual entries
-    const todayManualRecords = focusRecords.filter(r => isRecordToday(r) && (r.isManual || r.startTime === "" || r.endTime === ""));
-
-    if (todayManualRecords.length >= 3) {
-      setManualSubmitStatus({
-        type: "error",
-        message: "⚠️ Limit Exceeded: You can only submit a maximum of 3 manual entries per day."
-      });
-      return;
-    }
-
-    const todayManualMinsSum = todayManualRecords.reduce((sum, r) => sum + r.durationMinutes, 0);
-    if (todayManualMinsSum + mins > 240) {
-      const remaining = Math.max(0, 240 - todayManualMinsSum);
-      setManualSubmitStatus({
-        type: "error",
-        message: `⚠️ Limit Exceeded: Daily manual focus limit is 4 hours (240 minutes). You have logged ${todayManualMinsSum} minutes manually today. Remaining limit: ${remaining} minutes.`
-      });
-      return;
-    }
-
-    const todayTotalSecs = todayCompletedSeconds + (mins * 60);
-    if (todayTotalSecs > 72000) {
-      const remainingSecs = Math.max(0, 72000 - todayCompletedSeconds);
-      const remainingMins = Math.floor(remainingSecs / 60);
-      setManualSubmitStatus({
-        type: "error",
-        message: `⚠️ Limit Exceeded: Daily focus limit is 20 hours (1200 minutes). You have already focused for ${Math.round(todayCompletedSeconds / 60)} minutes today. Your remaining limit is ${remainingMins} minutes.`
-      });
-      return;
-    }
-
     if (!manualReason.trim()) {
       setManualSubmitStatus({ type: "error", message: "Please enter a reason for the manual entry." });
       return;
@@ -1962,15 +1650,52 @@ export default function TimerView({
     setIsSubmittingManual(true);
     setManualSubmitStatus(null);
     try {
-      const username = getUsernameFromEmail(currentUser.email);
-      await submitManualEntry(username, mins, manualReason.trim());
-      setManualMinutes("");
-      setManualReason("");
-      setManualSubmitStatus({
-        type: "success",
-        message: "Manual entry submitted to the processing queue successfully! Waiting for processing..."
-      });
-      setTimeout(() => setManualSubmitStatus(null), 5000);
+      const result = await logManualWebStudySession(manualReason.trim(), activeTag || "Study", mins);
+      if (result.success) {
+        const nowMs = Date.now();
+        const durationMs = mins * 60 * 1000;
+        const approximatedStartMs = nowMs - durationMs;
+        const recordId = `manual_${nowMs}_${(activeTag || "Study").toLowerCase()}`;
+        const dateStr = new Date(nowMs).toISOString().split("T")[0];
+
+        const formatTimestamp = (epochMs: number): string => {
+          if (epochMs <= 0) return "00:00:00:000";
+          const d = new Date(epochMs);
+          return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}:${String(
+            d.getSeconds()
+          ).padStart(2, "0")}:${String(d.getMilliseconds()).padStart(3, "0")}`;
+        };
+
+        // Notify parent state of newly added manual log
+        onAddFocusRecord({
+          id: recordId,
+          taskTitle: manualReason.trim(),
+          tag: activeTag || "Study",
+          notes: "",
+          durationSeconds: mins * 60,
+          durationMinutes: mins,
+          dateString: dateStr,
+          startTime: formatTimestamp(approximatedStartMs),
+          endTime: formatTimestamp(nowMs),
+          timestamp: approximatedStartMs,
+          mode: "MANUAL_LOG"
+        });
+
+        setManualMinutes("");
+        setManualReason("");
+        setManualSubmitStatus({
+          type: "success",
+          message: result.message
+        });
+        setTimeout(() => setManualSubmitStatus(null), 5000);
+        // Force SQLite/Dexie status refresh
+        setSqliteUpdateCounter(prev => prev + 1);
+      } else {
+        setManualSubmitStatus({
+          type: "error",
+          message: result.message
+        });
+      }
     } catch (err: any) {
       console.error("Error submitting manual entry:", err);
       setManualSubmitStatus({
@@ -2550,704 +2275,6 @@ export default function TimerView({
 
       {/* Sidebar: Friends Focus Panel & Focus Logs */}
       <div className="space-y-6">
-        {/* SQLite Local-First HUD */}
-        <div className="bg-gray-900/40 border border-gray-800/80 rounded-xl p-5 space-y-4">
-          <div className="flex items-center justify-between border-b border-gray-800 pb-2">
-            <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 flex items-center gap-2">
-              <Database className="h-4 w-4 text-emerald-400" /> SQLite Local DB (Room v2)
-            </h3>
-            <span className="text-[9px] text-emerald-400 font-mono font-bold px-1.5 py-0.5 bg-emerald-950/40 rounded border border-emerald-800/50">
-              ACID ACTIVE
-            </span>
-          </div>
-
-          {/* Action Matrix Status Indicators */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10px]">
-            <div className="bg-gray-950 p-2 rounded-lg border border-gray-800/60">
-              <span className="text-gray-500 block font-bold uppercase tracking-wider text-[8px]">Local Engine</span>
-              <span className="text-gray-200 font-mono font-bold">SQLite/Room Sim</span>
-            </div>
-            <div className="bg-gray-950 p-2 rounded-lg border border-gray-800/60">
-              <span className="text-gray-500 block font-bold uppercase tracking-wider text-[8px]">Outbox Queue</span>
-              <span className={`font-mono font-bold ${sqliteHelper.getOutboxQueue().filter((o: any) => o.status === 'PENDING').length > 0 ? 'text-yellow-400 animate-pulse' : 'text-gray-400'}`}>
-                {sqliteHelper.getOutboxQueue().filter((o: any) => o.status === 'PENDING').length} Pending
-              </span>
-            </div>
-            <div className="bg-gray-950 p-2 rounded-lg border border-gray-800/60">
-              <span className="text-gray-500 block font-bold uppercase tracking-wider text-[8px]">Web Companion</span>
-              <span className="text-indigo-400 font-mono font-bold">Dexie.js Active</span>
-            </div>
-            <div className="bg-gray-950 p-2 rounded-lg border border-gray-800/60">
-              <span className="text-gray-500 block font-bold uppercase tracking-wider text-[8px]">Dexie Queue / Saved</span>
-              <span className={`font-mono font-bold ${dexieStatus.pendingMutationsCount > 0 ? 'text-yellow-400 animate-pulse' : 'text-gray-400'}`}>
-                {dexieStatus.pendingMutationsCount} Q / {dexieStatus.historyRecordsCount} Saved
-              </span>
-            </div>
-          </div>
-
-          {/* Interactive Manual Test Grid */}
-          <div className="space-y-1.5">
-            <label className="text-[10px] text-gray-500 font-bold uppercase tracking-wider block">Action Matrix (Manual Triggers)</label>
-            <div className="grid grid-cols-3 gap-1">
-              <button
-                type="button"
-                onClick={() => {
-                  sqliteHelper.startFocus(activeTag || "Study", "Manual Test Focus");
-                  window.dispatchEvent(new Event("life_os_sqlite_changed"));
-                }}
-                className="text-[9px] font-bold py-1 px-1.5 rounded bg-blue-900/20 hover:bg-blue-800/40 border border-blue-700/30 text-blue-300 cursor-pointer transition-all active:scale-95 text-center"
-              >
-                1. Start Focus
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  sqliteHelper.pauseFocus();
-                  window.dispatchEvent(new Event("life_os_sqlite_changed"));
-                }}
-                className="text-[9px] font-bold py-1 px-1.5 rounded bg-yellow-900/20 hover:bg-yellow-800/40 border border-yellow-700/30 text-yellow-300 cursor-pointer transition-all active:scale-95 text-center"
-              >
-                2. Pause
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  sqliteHelper.resumeFocus();
-                  window.dispatchEvent(new Event("life_os_sqlite_changed"));
-                }}
-                className="text-[9px] font-bold py-1 px-1.5 rounded bg-emerald-900/20 hover:bg-emerald-800/40 border border-emerald-700/30 text-emerald-300 cursor-pointer transition-all active:scale-95 text-center"
-              >
-                3. Resume
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  sqliteHelper.switchSubject(activeTag || "Study");
-                  window.dispatchEvent(new Event("life_os_sqlite_changed"));
-                }}
-                className="text-[9px] font-bold py-1 px-1.5 rounded bg-purple-900/20 hover:bg-purple-800/40 border border-purple-700/30 text-purple-300 cursor-pointer transition-all active:scale-95 text-center"
-              >
-                4. Switch Subject
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const res = sqliteHelper.endSession();
-                  window.dispatchEvent(new Event("life_os_sqlite_changed"));
-                  if (!res.success) {
-                    alert(res.error || "Session too short to save.");
-                  }
-                }}
-                className="text-[9px] font-bold py-1 px-1.5 rounded bg-red-900/20 hover:bg-red-800/40 border border-red-700/30 text-red-300 cursor-pointer transition-all active:scale-95 text-center col-span-2"
-              >
-                5. End & Save (10s Guard / Merger)
-              </button>
-            </div>
-          </div>
-
-          {/* TABLE VISUALIZER */}
-          <div className="space-y-3 pt-2">
-            {/* Table 1: local_active_session */}
-            <div className="bg-gray-950 p-3 rounded-lg border border-gray-800/60 space-y-1.5">
-              <span className="text-[10px] text-gray-400 font-bold block border-b border-gray-800/60 pb-1">
-                TABLE: local_active_session (ACID Scratchpad)
-              </span>
-              {sqliteHelper.getActiveSession() ? (
-                <div className="space-y-1 font-mono text-[9px] text-gray-300">
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">status:</span>
-                    <span className="text-emerald-400 font-bold">{sqliteHelper.getActiveSession()?.status}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">tag:</span>
-                    <span>{sqliteHelper.getActiveSession()?.tag}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">base_time_ms:</span>
-                    <span>{sqliteHelper.getActiveSession()?.base_focus_time_ms}</span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-gray-500">timeline_segments:</span>
-                    <span className="text-blue-400">{JSON.parse(sqliteHelper.getActiveSession()?.timeline_json || "[]").length} intervals</span>
-                  </div>
-                </div>
-              ) : (
-                <span className="text-[10px] text-gray-500 italic block">EMPTY (No active focus session scratchpad)</span>
-              )}
-            </div>
-
-            {/* Table 2: outbox_queue */}
-            <div className="bg-gray-950 p-3 rounded-lg border border-gray-800/60 space-y-1.5">
-              <div className="flex items-center justify-between border-b border-gray-800/60 pb-1">
-                <span className="text-[10px] text-gray-400 font-bold">
-                  TABLE: outbox_queue (Consistency pipeline)
-                </span>
-                {sqliteHelper.getOutboxQueue().filter((o: any) => o.status === 'PENDING').length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      sqliteHelper.getOutboxQueue().forEach((item: any) => {
-                        if (item.status === 'PENDING') {
-                          sqliteHelper.processOutboxRow(item.id);
-                        }
-                      });
-                      window.dispatchEvent(new Event("life_os_sqlite_changed"));
-                    }}
-                    className="text-[8px] bg-blue-600 hover:bg-blue-500 text-white font-bold px-1 rounded flex items-center gap-0.5 cursor-pointer"
-                  >
-                    <RefreshCw className="h-2 w-2 animate-spin" /> Sync Now
-                  </button>
-                )}
-              </div>
-              <div className="space-y-1 max-h-24 overflow-y-auto font-mono text-[9px]">
-                {sqliteHelper.getOutboxQueue().length > 0 ? (
-                  sqliteHelper.getOutboxQueue().slice().reverse().map((item: any) => (
-                    <div key={item.id} className="flex justify-between items-center bg-gray-900/40 p-1 rounded border border-gray-800/30">
-                      <div className="truncate text-gray-300">
-                        <span className="text-blue-400 font-bold">{item.action}</span>
-                        <span className="text-gray-500 text-[8px] ml-1">{item.routing_target}</span>
-                      </div>
-                      <span className={`text-[8px] px-1 rounded font-bold ${item.status === 'SYNCED' ? 'bg-green-950/80 text-green-400 border border-green-800/30' : 'bg-yellow-950/80 text-yellow-400 border border-yellow-800/30'}`}>
-                        {item.status}
-                      </span>
-                    </div>
-                  ))
-                ) : (
-                  <span className="text-[10px] text-gray-500 italic block">0 queued sync transactions</span>
-                )}
-              </div>
-            </div>
-
-            {/* Table 3: local_history_vault */}
-            <div className="bg-gray-950 p-3 rounded-lg border border-gray-800/60 space-y-1.5">
-              <span className="text-[10px] text-gray-400 font-bold block border-b border-gray-800/60 pb-1">
-                TABLE: local_history_vault (Saved Sessions)
-              </span>
-              <div className="space-y-1 max-h-24 overflow-y-auto font-mono text-[9px]">
-                {sqliteHelper.getHistoryVault().length > 0 ? (
-                  sqliteHelper.getHistoryVault().slice().reverse().map((rec: any) => (
-                    <div key={rec.id} className="bg-gray-900/40 p-1.5 rounded border border-gray-800/40 space-y-0.5">
-                      <div className="flex justify-between">
-                        <span className="text-gray-200 font-bold">{rec.tag}</span>
-                        <span className="text-emerald-400">{Math.round(rec.total_focus_ms / 1000)}s</span>
-                      </div>
-                      <div className="text-[8px] text-gray-500 flex justify-between">
-                        <span>{rec.task_title}</span>
-                        <span>{new Date(rec.created_at_ms).toLocaleTimeString()}</span>
-                      </div>
-                      <div className="text-[7px] text-indigo-400">
-                        {rec.timeline_json ? `Segments merged: ${JSON.parse(rec.timeline_json).length}` : ""}
-                      </div>
-                    </div>
-                  ))
-                ) : (
-                  <span className="text-[10px] text-gray-500 italic block">0 saved historical records</span>
-                )}
-              </div>
-            </div>
-
-            {/* SQL Terminal Compiler Logs */}
-            <div className="bg-gray-950 p-3 rounded-lg border border-gray-800/60 space-y-1.5">
-              <div className="flex items-center justify-between border-b border-gray-800/60 pb-1">
-                <span className="text-[10px] text-gray-400 font-bold flex items-center gap-1">
-                  <Terminal className="h-3 w-3 text-indigo-400" /> Live SQL Operation Log
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    sqliteHelper.clearLogs();
-                    window.dispatchEvent(new Event("life_os_sqlite_changed"));
-                  }}
-                  className="text-[8px] text-gray-500 hover:text-gray-300 font-bold cursor-pointer"
-                >
-                  Clear Log
-                </button>
-              </div>
-              <div className="bg-black/80 rounded p-2 max-h-32 overflow-y-auto font-mono text-[8px] space-y-1.5 scrollbar-thin">
-                {sqliteHelper.getLogs().length > 0 ? (
-                  sqliteHelper.getLogs().slice().reverse().map((log: any, idx: number) => (
-                    <div key={idx} className="space-y-0.5 border-b border-gray-900 pb-1 last:border-0 last:pb-0">
-                      <div className="flex justify-between text-gray-500">
-                        <span>{log.timestamp}</span>
-                        <span className="text-indigo-400 uppercase font-bold">{log.operation}</span>
-                      </div>
-                      <p className="text-emerald-400/90 whitespace-pre-wrap break-all leading-tight">
-                        {log.sql}
-                      </p>
-                    </div>
-                  ))
-                ) : (
-                  <span className="text-[8px] text-gray-600 italic">No SQL operations compiled yet. Start a session or use manual triggers.</span>
-                )}
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Interactive Sandbox: Web LeetCode 56 Merger & Janitor */}
-        <div className="bg-gray-900/40 border border-gray-800/80 rounded-xl p-5 space-y-4">
-          <div className="flex items-center justify-between border-b border-gray-800 pb-2">
-            <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 flex items-center gap-2">
-              <Sparkles className="h-4 w-4 text-indigo-400" /> Web Sandbox Simulator
-            </h3>
-            <span className="text-[9px] text-indigo-400 font-mono font-bold px-1.5 py-0.5 bg-indigo-950/40 rounded border border-indigo-800/50">
-              SIMULATOR ACTIVE
-            </span>
-          </div>
-
-          {/* Tab Switcher */}
-          <div className="flex items-center gap-1 p-1 bg-gray-950 border border-gray-800/50 rounded-xl">
-            <button
-              type="button"
-              onClick={() => setSandboxTab("merger")}
-              className={`flex-1 text-[9px] font-bold py-1.5 px-1.5 rounded-lg transition-all cursor-pointer ${
-                sandboxTab === "merger"
-                  ? "bg-indigo-600 text-white shadow-sm"
-                  : "text-gray-500 hover:text-gray-300"
-              }`}
-            >
-              Interval Merger (LeetCode 56)
-            </button>
-            <button
-              type="button"
-              onClick={() => setSandboxTab("janitor")}
-              className={`flex-1 text-[9px] font-bold py-1.5 px-1.5 rounded-lg transition-all cursor-pointer ${
-                sandboxTab === "janitor"
-                  ? "bg-indigo-600 text-white shadow-sm"
-                  : "text-gray-500 hover:text-gray-300"
-              }`}
-            >
-              6h Janitor & Pruner
-            </button>
-            <button
-              type="button"
-              onClick={() => setSandboxTab("social")}
-              className={`flex-1 text-[9px] font-bold py-1.5 px-1.5 rounded-lg transition-all cursor-pointer ${
-                sandboxTab === "social"
-                  ? "bg-indigo-600 text-white shadow-sm"
-                  : "text-gray-500 hover:text-gray-300"
-              }`}
-            >
-              Social Presence & Chimes
-            </button>
-          </div>
-
-          {sandboxTab === "merger" && (
-            <div className="space-y-4">
-              <p className="text-[10px] text-gray-400 leading-relaxed">
-                Simulate multi-device concurrency where overlapping focus sessions from different devices (e.g. Laptop & Phone) are deduplicated using **LeetCode 56 (Merge Intervals)** logic.
-              </p>
-
-              {/* Sliders Block */}
-              <div className="space-y-3 bg-gray-950 p-3 rounded-lg border border-gray-800/60">
-                {/* Preset Selector */}
-                <div className="flex justify-between items-center pb-1 border-b border-gray-900">
-                  <span className="text-[9px] text-gray-500 font-bold uppercase tracking-wider">Scenarios</span>
-                  <div className="flex gap-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBlockAStart(13.0); setBlockAEnd(16.5);
-                        setBlockBStart(13.0); setBlockBEnd(17.0);
-                      }}
-                      className="text-[8px] bg-gray-900 hover:bg-gray-800 text-gray-300 px-1 py-0.5 rounded border border-gray-800 font-medium cursor-pointer"
-                    >
-                      Overlap
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBlockAStart(9.0); setBlockAEnd(11.5);
-                        setBlockBStart(13.0); setBlockBEnd(16.0);
-                      }}
-                      className="text-[8px] bg-gray-900 hover:bg-gray-800 text-gray-300 px-1 py-0.5 rounded border border-gray-800 font-medium cursor-pointer"
-                    >
-                      Distinct
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBlockAStart(10.0); setBlockAEnd(18.0);
-                        setBlockBStart(12.0); setBlockBEnd(15.0);
-                      }}
-                      className="text-[8px] bg-gray-900 hover:bg-gray-800 text-gray-300 px-1 py-0.5 rounded border border-gray-800 font-medium cursor-pointer"
-                    >
-                      Nested
-                    </button>
-                  </div>
-                </div>
-
-                {/* Device A */}
-                <div className="space-y-1">
-                  <div className="flex justify-between text-[9px] font-mono">
-                    <span className="text-gray-400 font-bold">🖥️ Laptop (Block A)</span>
-                    <span className="text-blue-400 font-bold">
-                      {formatHourToAmPm(blockAStart)} - {formatHourToAmPm(blockAEnd)}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="text-[7px] text-gray-600 block uppercase font-bold">Start Hour</label>
-                      <input
-                        type="range"
-                        min="8"
-                        max="20"
-                        step="0.5"
-                        value={blockAStart}
-                        onChange={(e) => {
-                          const val = parseFloat(e.target.value);
-                          setBlockAStart(val);
-                          if (val > blockAEnd) setBlockAEnd(val + 0.5);
-                        }}
-                        className="w-full accent-blue-500 h-1 bg-gray-800 rounded-lg appearance-none cursor-pointer"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[7px] text-gray-600 block uppercase font-bold">End Hour</label>
-                      <input
-                        type="range"
-                        min="8"
-                        max="20"
-                        step="0.5"
-                        value={blockAEnd}
-                        onChange={(e) => setBlockAEnd(Math.max(parseFloat(e.target.value), blockAStart + 0.5))}
-                        className="w-full accent-blue-500 h-1 bg-gray-800 rounded-lg appearance-none cursor-pointer"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Device B */}
-                <div className="space-y-1 pt-1.5 border-t border-gray-900">
-                  <div className="flex justify-between text-[9px] font-mono">
-                    <span className="text-gray-400 font-bold">📱 Phone (Block B)</span>
-                    <span className="text-purple-400 font-bold">
-                      {formatHourToAmPm(blockBStart)} - {formatHourToAmPm(blockBEnd)}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    <div>
-                      <label className="text-[7px] text-gray-600 block uppercase font-bold">Start Hour</label>
-                      <input
-                        type="range"
-                        min="8"
-                        max="20"
-                        step="0.5"
-                        value={blockBStart}
-                        onChange={(e) => {
-                          const val = parseFloat(e.target.value);
-                          setBlockBStart(val);
-                          if (val > blockBEnd) setBlockBEnd(val + 0.5);
-                        }}
-                        className="w-full accent-purple-500 h-1 bg-gray-800 rounded-lg appearance-none cursor-pointer"
-                      />
-                    </div>
-                    <div>
-                      <label className="text-[7px] text-gray-600 block uppercase font-bold">End Hour</label>
-                      <input
-                        type="range"
-                        min="8"
-                        max="20"
-                        step="0.5"
-                        value={blockBEnd}
-                        onChange={(e) => setBlockBEnd(Math.max(parseFloat(e.target.value), blockBStart + 0.5))}
-                        className="w-full accent-purple-500 h-1 bg-gray-800 rounded-lg appearance-none cursor-pointer"
-                      />
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Dynamic Timeline Chart Visualizer */}
-              <div className="bg-gray-950 p-3 rounded-lg border border-gray-800/60 space-y-2">
-                <span className="text-[9px] text-gray-500 font-bold uppercase tracking-wider block border-b border-gray-900 pb-1">
-                  Live Concurrency Timeline (8:00 AM - 8:00 PM)
-                </span>
-                
-                <div className="relative h-20 bg-gray-900/30 rounded-lg border border-gray-900 overflow-hidden font-mono text-[8px]">
-                  {/* Grid Lines */}
-                  <div className="absolute inset-0 flex justify-between px-2 text-gray-700 pointer-events-none select-none">
-                    <span>8 AM</span>
-                    <span>11 AM</span>
-                    <span>2 PM</span>
-                    <span>5 PM</span>
-                    <span>8 PM</span>
-                  </div>
-
-                  {/* Block A Bar */}
-                  <div 
-                    className="absolute h-3 bg-blue-500/30 border border-blue-500/50 rounded flex items-center justify-center text-[7px] text-blue-300 font-bold transition-all duration-300"
-                    style={{
-                      left: `${((blockAStart - 8) / 12) * 100}%`,
-                      width: `${((blockAEnd - blockAStart) / 12) * 100}%`,
-                      top: "18px"
-                    }}
-                  >
-                    Block A
-                  </div>
-
-                  {/* Block B Bar */}
-                  <div 
-                    className="absolute h-3 bg-purple-500/30 border border-purple-500/50 rounded flex items-center justify-center text-[7px] text-purple-300 font-bold transition-all duration-300"
-                    style={{
-                      left: `${((blockBStart - 8) / 12) * 100}%`,
-                      width: `${((blockBEnd - blockBStart) / 12) * 100}%`,
-                      top: "34px"
-                    }}
-                  >
-                    Block B
-                  </div>
-
-                  {/* Merged Bar (Show when merger ran) */}
-                  {isMergerRun && mergedIntervalsResult.map((interval, idx) => {
-                    const startOfTodayMs = new Date().setHours(0,0,0,0);
-                    const sHr = (interval.startTimeMs - startOfTodayMs) / 3600000;
-                    const eHr = (interval.endTimeMs - startOfTodayMs) / 3600000;
-                    return (
-                      <div 
-                        key={idx}
-                        className="absolute h-3 bg-emerald-500/40 border border-emerald-400 rounded flex items-center justify-center text-[7px] text-emerald-300 font-bold transition-all duration-300 shadow-[0_0_8px_rgba(16,185,129,0.3)]"
-                        style={{
-                          left: `${((sHr - 8) / 12) * 100}%`,
-                          width: `${((eHr - sHr) / 12) * 100}%`,
-                          top: "52px"
-                        }}
-                      >
-                        Merged Span
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Action Button & Results Panel */}
-              <div className="space-y-2">
-                <button
-                  type="button"
-                  onClick={handleSimulateMerger}
-                  className="w-full text-xs font-bold py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white transition-all cursor-pointer shadow-lg shadow-indigo-600/10 flex items-center justify-center gap-1.5 animate-pulse"
-                >
-                  <RefreshCw className="h-3 w-3" /> Run LeetCode 56 Merger
-                </button>
-
-                {isMergerRun && (
-                  <div className="bg-black/90 rounded-lg p-2.5 font-mono text-[8px] space-y-1.5 border border-indigo-950/80 text-left">
-                    <div className="flex justify-between border-b border-gray-900 pb-1 text-gray-500">
-                      <span>SIMULATOR CONSOLE</span>
-                      <span className="text-emerald-400 font-bold">SUCCESS</span>
-                    </div>
-                    <div className="space-y-1 max-h-24 overflow-y-auto scrollbar-thin text-gray-300">
-                      {mergerResultLog.map((logLine, idx) => (
-                        <div key={idx} className="whitespace-pre-wrap leading-tight">
-                          {logLine}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {sandboxTab === "janitor" && (
-            <div className="space-y-4">
-              <p className="text-[10px] text-gray-400 leading-relaxed">
-                Verify the offline-first **6-Hour Web Janitor** which caps abandoned overnight sessions to exactly 6 hours, and run the **180-Day IndexedDB storage pruner**.
-              </p>
-
-              {/* Slider for Abandoned Session */}
-              <div className="space-y-3 bg-gray-950 p-3 rounded-lg border border-gray-800/60">
-                <div className="flex justify-between items-center pb-1 border-b border-gray-900">
-                  <span className="text-[9px] text-gray-500 font-bold uppercase tracking-wider">Abandoned Active Timer</span>
-                  <span className={`text-[10px] font-mono font-bold ${simulatedSessionHours > 6.0 ? "text-yellow-400 animate-pulse" : "text-emerald-400"}`}>
-                    {Math.floor(simulatedSessionHours)}h {Math.round((simulatedSessionHours % 1) * 60)}m elapsed
-                  </span>
-                </div>
-
-                <div className="space-y-1">
-                  <input
-                    type="range"
-                    min="1"
-                    max="15"
-                    step="0.5"
-                    value={simulatedSessionHours}
-                    onChange={(e) => setSimulatedSessionHours(parseFloat(e.target.value))}
-                    className="w-full accent-yellow-500 h-1.5 bg-gray-800 rounded-lg appearance-none cursor-pointer"
-                  />
-                  <div className="flex justify-between text-[7px] text-gray-600 font-bold uppercase pt-0.5">
-                    <span>1h (Safe)</span>
-                    <span className="text-red-500">6h (Capping Limit)</span>
-                    <span>15h (Extreme Zombie)</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Action Buttons & Simulation Log */}
-              <div className="space-y-2">
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={handleSimulateJanitor}
-                    className="text-[10px] font-bold py-2 px-2.5 rounded-xl bg-yellow-600/20 hover:bg-yellow-600/30 border border-yellow-700/30 text-yellow-300 transition-all cursor-pointer text-center"
-                  >
-                    1. Run Web Janitor
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleSimulateQuotaPruner}
-                    className="text-[10px] font-bold py-2 px-2.5 rounded-xl bg-purple-600/20 hover:bg-purple-600/30 border border-purple-700/30 text-purple-300 transition-all cursor-pointer text-center"
-                  >
-                    2. Run 180d Pruner
-                  </button>
-                </div>
-
-                {isJanitorRun && (
-                  <div className="bg-black/90 rounded-lg p-2.5 font-mono text-[8px] space-y-1.5 border border-yellow-950/80 text-left">
-                    <div className="flex justify-between border-b border-gray-900 pb-1 text-gray-500">
-                      <span>SIMULATOR CONSOLE</span>
-                      <span className="text-yellow-400 font-bold">ACTIVE</span>
-                    </div>
-                    <div className="space-y-1 max-h-32 overflow-y-auto scrollbar-thin text-gray-300">
-                      {janitorResultLog.map((logLine, idx) => (
-                        <div key={idx} className="whitespace-pre-wrap leading-tight">
-                          {logLine}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-
-          {sandboxTab === "social" && (
-            <div className="space-y-4">
-              <p className="text-[10px] text-gray-400 leading-relaxed">
-                Connect and interact with your focus circle over **Firebase RTDB public presence**. Pre-load Web Audio context, publish presence updates, and send/receive real-time accountability nudges.
-              </p>
-
-              {nudgeAlert && (
-                <div className="bg-amber-600/20 border border-amber-500/40 text-amber-200 text-[10px] p-2.5 rounded-lg flex items-center gap-2 animate-bounce">
-                  <BellRing className="h-4 w-4 text-amber-400" />
-                  <span>{nudgeAlert}</span>
-                </div>
-              )}
-
-              {/* Web Audio section */}
-              <div className="bg-gray-950 p-3 rounded-lg border border-gray-800/60 space-y-2">
-                <div className="flex justify-between items-center">
-                  <span className="text-[9px] text-gray-500 font-bold uppercase tracking-wider">Web Audio Autoplay Bypass</span>
-                  <span className={`text-[8px] font-bold px-1.5 py-0.5 rounded ${isBuzzerInitialized ? "bg-emerald-950/45 text-emerald-400 border border-emerald-800/50" : "bg-red-950/45 text-red-400 border border-red-800/50"}`}>
-                    {isBuzzerInitialized ? "ACTIVE" : "STANDBY"}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleInitAudio}
-                  disabled={isBuzzerInitialized}
-                  className={`w-full text-[10px] font-bold py-2 px-3 rounded-lg transition-all cursor-pointer text-center ${isBuzzerInitialized ? "bg-gray-900 border border-gray-800 text-gray-500 cursor-not-allowed font-medium" : "bg-indigo-600/20 hover:bg-indigo-600/30 border border-indigo-700/30 text-indigo-300"}`}
-                >
-                  Initialize Web Audio Context (Hardware Chime Bypass)
-                </button>
-              </div>
-
-              {/* Presence card publisher */}
-              <div className="bg-gray-950 p-3 rounded-lg border border-gray-800/60 space-y-2">
-                <span className="text-[9px] text-gray-500 font-bold uppercase tracking-wider block">Your 100-Byte Public Presence Card</span>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-[7px] text-gray-500 block uppercase font-bold mb-1">State Selector</label>
-                    <select
-                      value={myPresenceStatus}
-                      onChange={(e) => handlePublishPresence(e.target.value as any, myPresenceSubject)}
-                      className="w-full bg-gray-900 border border-gray-800 rounded px-2 py-1.5 text-[9px] text-gray-300 focus:outline-none focus:border-indigo-500 animate-none cursor-pointer"
-                    >
-                      <option value="OFFLINE">OFFLINE (Invisible)</option>
-                      <option value="FOCUSING">FOCUSING (Live Delta)</option>
-                      <option value="PAUSED">PAUSED (Base Time Only)</option>
-                      <option value="BREAKING">BREAKING (Offline Base)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className="text-[7px] text-gray-500 block uppercase font-bold mb-1">Subject Topic</label>
-                    <input
-                      type="text"
-                      value={myPresenceSubject}
-                      onChange={(e) => {
-                        setMyPresenceSubject(e.target.value);
-                        handlePublishPresence(myPresenceStatus, e.target.value);
-                      }}
-                      className="w-full bg-gray-900 border border-gray-800 rounded px-2 py-1.5 text-[9px] text-gray-300 focus:outline-none focus:border-indigo-500"
-                      placeholder="e.g. Audit"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Friends presence leaderboard */}
-              <div className="bg-gray-950 p-3 rounded-lg border border-gray-800/60 space-y-2">
-                <span className="text-[9px] text-gray-500 font-bold uppercase tracking-wider block">Live Leaderboard & Chime Intercom</span>
-                <div className="space-y-1.5 max-h-36 overflow-y-auto scrollbar-thin">
-                  {friendsPresence.length === 0 ? (
-                    <span className="text-[8px] text-gray-600 italic">Connecting to presence index...</span>
-                  ) : (
-                    friendsPresence.map((peer) => (
-                      <div key={peer.username} className="flex items-center justify-between p-1.5 bg-gray-900/60 border border-gray-800/40 rounded-lg">
-                        <div className="flex items-center gap-1.5 text-[9px]">
-                          <span className="font-mono text-[8px] text-indigo-400 font-bold">#{peer.rank}</span>
-                          <span className="font-bold text-gray-300">{peer.username === "ranker_01" ? "ranker_01 (You)" : peer.username}</span>
-                          <span className={`text-[7px] font-mono font-bold px-1 rounded ${peer.status === "FOCUSING" ? "bg-emerald-950 text-emerald-400" : peer.status === "PAUSED" ? "bg-amber-950 text-amber-400" : "bg-gray-800 text-gray-400"}`}>
-                            {peer.status}
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-[9px] font-bold text-gray-400">{peer.liveDisplayFormatted}</span>
-                          {peer.username !== "ranker_01" && (
-                            <button
-                              type="button"
-                              onClick={() => handleSendNudge(peer.username)}
-                              className="bg-indigo-600/30 hover:bg-indigo-600/50 border border-indigo-700/50 text-indigo-300 text-[8px] font-bold px-1.5 py-0.5 rounded cursor-pointer transition-all flex items-center gap-0.5"
-                            >
-                              <BellRing className="h-2.5 w-2.5" /> Nudge
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-
-              {/* Action logs */}
-              <div className="space-y-2">
-                <button
-                  type="button"
-                  onClick={handleSimulateSelfNudge}
-                  className="w-full text-xs font-bold py-2 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white transition-all cursor-pointer shadow-lg shadow-indigo-600/10 flex items-center justify-center gap-1.5"
-                >
-                  <BellRing className="h-3 w-3" /> Simulate Inbound Nudge (Self-Test)
-                </button>
-
-                {socialLogs.length > 0 && (
-                  <div className="bg-black/90 rounded-lg p-2.5 font-mono text-[8px] space-y-1.5 border border-indigo-950/80 text-left">
-                    <div className="flex justify-between border-b border-gray-900 pb-1 text-gray-500">
-                      <span>INTERCOM LOGS</span>
-                      <span className="text-indigo-400 font-bold">ONLINE</span>
-                    </div>
-                    <div className="space-y-1 max-h-24 overflow-y-auto scrollbar-thin text-gray-300">
-                      {socialLogs.map((logLine, idx) => (
-                        <div key={idx} className="whitespace-pre-wrap leading-tight">
-                          {logLine}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-
         {/* Friends Focus panel */}
         <div className="bg-gray-900/30 border border-gray-800 rounded-xl p-5 space-y-4">
           <div className="flex items-center justify-between border-b border-gray-800 pb-2">

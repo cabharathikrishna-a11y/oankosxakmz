@@ -37,6 +37,7 @@ export interface LocalHistoryVault {
   startTimeFormatted: string;
   endTimeFormatted: string;
   isSyncedToFirestore: number;
+  mode?: string;
 }
 
 // 2. Initialize the Dexie Database

@@ -43,26 +43,10 @@ export default function SystemSettingsView({ myProfile, onUpdateProfile }: Syste
   const [photoURL, setPhotoURL] = useState(myProfile.photoURL || "");
   const [backupMsg, setBackupMsg] = useState<string | null>(null);
 
-  // SQLite Database and Cloud Sanitization states
+  // SQLite Database states
   const [dbVersion, setDbVersion] = useState(() => sqliteHelper.getVersion());
   const [dbLogs, setDbLogs] = useState<SQLiteOperationLog[]>(() => sqliteHelper.getLogs());
   const [dbTables, setDbTables] = useState(() => sqliteHelper.getTables());
-  const [rtdbSanitizeStatus, setRtdbSanitizeStatus] = useState<"idle" | "loading" | "success" | "error">("idle");
-  const [rtdbSanitizeMessage, setRtdbSanitizeMessage] = useState("");
-
-  const triggerMigrateDb = () => {
-    const res = sqliteHelper.migrate1To2();
-    setDbVersion(sqliteHelper.getVersion());
-    setDbLogs(res.logs);
-    setDbTables(sqliteHelper.getTables());
-  };
-
-  const triggerResetDbToV1 = () => {
-    const logs = sqliteHelper.resetToV1();
-    setDbVersion(sqliteHelper.getVersion());
-    setDbLogs(logs);
-    setDbTables(sqliteHelper.getTables());
-  };
 
   const triggerClearDbLogs = () => {
     sqliteHelper.clearLogs();
@@ -84,37 +68,6 @@ export default function SystemSettingsView({ myProfile, onUpdateProfile }: Syste
     });
     setDbLogs(sqliteHelper.getLogs());
     setDbTables(sqliteHelper.getTables());
-  };
-
-  const triggerRunCloudSanitizer = async () => {
-    const user = auth.currentUser;
-    if (!user) {
-      setRtdbSanitizeStatus("error");
-      setRtdbSanitizeMessage("Cannot sanitize: Please sign in to a cloud account first.");
-      return;
-    }
-    const username = getUsernameFromEmail(user.email);
-    if (!username) {
-      setRtdbSanitizeStatus("error");
-      setRtdbSanitizeMessage("Failed to resolve current username.");
-      return;
-    }
-    
-    setRtdbSanitizeStatus("loading");
-    setRtdbSanitizeMessage("Connecting and sending sanitization command...");
-    try {
-      const res = await executeLegacyCloudSanitization(username);
-      if (res.success) {
-        setRtdbSanitizeStatus("success");
-        setRtdbSanitizeMessage(res.message);
-      } else {
-        setRtdbSanitizeStatus("error");
-        setRtdbSanitizeMessage(res.message);
-      }
-    } catch (err: any) {
-      setRtdbSanitizeStatus("error");
-      setRtdbSanitizeMessage("Error: " + (err.message || err));
-    }
   };
 
   // Sync state from myProfile prop changes
@@ -817,63 +770,31 @@ export default function SystemSettingsView({ myProfile, onUpdateProfile }: Syste
           
           <div className="flex justify-between items-start">
             <div>
-              <h2 className="text-sm font-black uppercase tracking-wider text-white">SQLite (Room) Database Control</h2>
-              <p className="text-xs text-gray-500 mt-1">Local Android/Web database schema versioning and migration console</p>
+              <h2 className="text-sm font-black uppercase tracking-wider text-white">SQLite (Room) Database Console</h2>
+              <p className="text-xs text-gray-500 mt-1">Local Android/Web database schema visualizer and event logging console</p>
             </div>
-            <div className="bg-blue-500/10 text-blue-400 border border-blue-500/20 px-3 py-1 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider">
-              Version {dbVersion}
+            <div className="bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 px-3 py-1 rounded-full text-[10px] font-mono font-bold uppercase tracking-wider">
+              ACID Engine Active
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-3">
-              <label className="text-[10px] font-mono text-gray-400 uppercase tracking-widest block">Migration Controls</label>
-              <div className="flex flex-col gap-2">
-                <button
-                  onClick={triggerMigrateDb}
-                  disabled={dbVersion === 2}
-                  className={`w-full h-11 border text-xs font-bold rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                    dbVersion === 2 
-                      ? "bg-gray-950/20 border-gray-900 text-gray-600 cursor-not-allowed" 
-                      : "bg-[#121216] border-blue-900/50 hover:border-blue-500 text-blue-400 hover:text-white"
-                  }`}
-                >
-                  <RefreshCw className={`h-3.5 w-3.5 ${dbVersion !== 2 && "animate-spin"}`} />
-                  RUN MIGRATION (1 → 2)
-                </button>
-                <button
-                  onClick={triggerResetDbToV1}
-                  className="w-full h-11 bg-red-950/20 border border-red-900/40 hover:border-red-500 text-red-400 hover:text-white text-xs font-bold rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer"
-                >
-                  <AlertTriangle className="h-3.5 w-3.5" />
-                  RESET DB TO VERSION 1
-                </button>
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              <label className="text-[10px] font-mono text-gray-400 uppercase tracking-widest block">Verification Tools</label>
-              <div className="flex flex-col gap-2">
-                <button
-                  onClick={triggerAddSampleRow}
-                  disabled={dbVersion !== 2}
-                  className={`w-full h-11 border text-xs font-bold rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                    dbVersion !== 2 
-                      ? "bg-gray-950/20 border-gray-900 text-gray-600 cursor-not-allowed" 
-                      : "bg-[#121216] border-gray-800 hover:border-gray-700 text-white"
-                  }`}
-                >
-                  <Sliders className="h-3.5 w-3.5 text-emerald-400" />
-                  INSERT ACTIVE SESSION ROW
-                </button>
-                <button
-                  onClick={triggerClearDbLogs}
-                  className="w-full h-11 bg-[#121216] border border-gray-800 hover:border-gray-700 text-gray-400 hover:text-white text-xs font-bold rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer"
-                >
-                  <XCircle className="h-3.5 w-3.5 text-gray-500" />
-                  CLEAR SQL CONSOLE LOGS
-                </button>
-              </div>
+          <div className="space-y-3">
+            <label className="text-[10px] font-mono text-gray-400 uppercase tracking-widest block">Simulation Tools</label>
+            <div className="flex flex-col sm:flex-row gap-3">
+              <button
+                onClick={triggerAddSampleRow}
+                className="flex-1 h-11 border border-gray-800 hover:border-gray-700 bg-[#121216] text-white text-xs font-bold rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer"
+              >
+                <Sliders className="h-3.5 w-3.5 text-emerald-400" />
+                INSERT ACTIVE SESSION ROW
+              </button>
+              <button
+                onClick={triggerClearDbLogs}
+                className="flex-1 h-11 bg-[#121216] border border-gray-800 hover:border-gray-700 text-gray-400 hover:text-white text-xs font-bold rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer"
+              >
+                <XCircle className="h-3.5 w-3.5 text-gray-500" />
+                CLEAR SQL CONSOLE LOGS
+              </button>
             </div>
           </div>
 
@@ -886,7 +807,7 @@ export default function SystemSettingsView({ myProfile, onUpdateProfile }: Syste
             
             <div className="space-y-3 font-mono text-[11px] text-gray-400">
               {Object.keys(dbTables).length === 0 ? (
-                <div className="text-gray-600 py-2">No tables found. Run database init or migration.</div>
+                <div className="text-gray-600 py-2">No tables found.</div>
               ) : (
                 Object.keys(dbTables).map((tableName) => (
                   <div key={tableName} className="border border-gray-900 rounded-lg p-3 bg-black/40">
@@ -951,44 +872,6 @@ export default function SystemSettingsView({ myProfile, onUpdateProfile }: Syste
                 ))
               )}
             </div>
-          </div>
-        </div>
-
-        {/* RTDB Legacy Cloud Sanitizer */}
-        <div className="bg-[#09090C] border border-gray-900 rounded-2xl p-6 space-y-6 shadow-2xl relative overflow-hidden">
-          <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-emerald-500/0 via-emerald-500/50 to-emerald-500/0" />
-          
-          <div>
-            <h2 className="text-sm font-black uppercase tracking-wider text-white">One-Time Cloud Sanitizer (RTDB)</h2>
-            <p className="text-xs text-gray-500 mt-1">Prunes legacy database branches on Firebase Realtime Database to optimize bandwidth</p>
-          </div>
-
-          {rtdbSanitizeMessage && (
-            <div className={`p-3 border text-xs rounded-xl flex items-center gap-2 font-mono ${
-              rtdbSanitizeStatus === "success" 
-                ? "bg-emerald-500/10 border-emerald-500/20 text-emerald-400" 
-                : rtdbSanitizeStatus === "error"
-                ? "bg-red-500/10 border-red-500/20 text-red-400"
-                : "bg-blue-500/10 border-blue-500/20 text-blue-400"
-            }`}>
-              <Info className="h-4 w-4 shrink-0" />
-              <span>{rtdbSanitizeMessage}</span>
-            </div>
-          )}
-
-          <div className="space-y-4">
-            <p className="text-xs text-gray-500 leading-relaxed">
-              When updating to v2, older client platforms require a cloud migration. This background task deletes outdated branches (<code className="text-gray-400 px-1 py-0.5 bg-gray-950 rounded">focus_records</code>, <code className="text-gray-400 px-1 py-0.5 bg-gray-950 rounded">history_logs</code>, and <code className="text-gray-400 px-1 py-0.5 bg-gray-950 rounded">old_timer_settings</code>) and stamps <code className="text-gray-400 px-1 py-0.5 bg-gray-950 rounded">is_migrated_to_v2 = true</code> in your root cloud node.
-            </p>
-            
-            <button
-              onClick={triggerRunCloudSanitizer}
-              disabled={rtdbSanitizeStatus === "loading"}
-              className="w-full h-12 bg-[#121216] border border-gray-800 hover:border-emerald-500/50 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
-            >
-              <RefreshCw className={`h-4 w-4 text-emerald-400 ${rtdbSanitizeStatus === "loading" && "animate-spin"}`} />
-              {rtdbSanitizeStatus === "loading" ? "SANITIZING..." : "TRIGGER MANUAL CLOUD SANITIZATION"}
-            </button>
           </div>
         </div>
       </div>
