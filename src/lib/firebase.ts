@@ -1115,7 +1115,8 @@ export const listenToMyFocusRecords = (
             startTime: startStr,
             endTime: endStr,
             timestamp: ts,
-            isManual: !!(rec.isManual || rec.manual)
+            isManual: !!(rec.isManual || rec.manual),
+            mode: rec.mode
           };
         });
       } catch (err) {
